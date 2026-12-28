@@ -5,7 +5,7 @@
 module unst_read
     use unst_globals_mod
     implicit none
-    
+
 contains
 
 !===========
@@ -327,7 +327,7 @@ subroutine unst_rdat(ny_rain, temprain, nx_rain, tt_max_rain,&
     ! ---
 
     ! -- 02 attribute(mesh) : rain --  ! update v.1.0.5
-    allocate(rain(0:tt_max_rain, 0:ny_rain, 0:nx_rain)) 
+    allocate(rain(0:tt_max_rain, 0:ny_rain, 0:nx_rain))
     rain = 0.0d0
     do tt = 0, tt_max_rain
         do i = 1, ny_rain
@@ -455,6 +455,7 @@ subroutine unst_rdat(ny_rain, temprain, nx_rain, tt_max_rain,&
         write(*,*) ' - qin  : ', iqnum, 'links'
         allocate(inl(iqnum), qin(iqnum, iqin+1), qinu(iqnum, iqin+1), qinv(iqnum, iqin+1) )
         allocate(lkyokai_dx(iqnum), lkyokai_dy(iqnum), lkyokai_dir(iqnum), sep_qin(mesh))
+        allocate(rqin_coef(iqnum))  ! 修正: qin_type=0 で未確保だった
         do i = 1, iqnum
             read(fqin_unit, *) inl(i)
         enddo
@@ -564,7 +565,7 @@ subroutine unst_rdat(ny_rain, temprain, nx_rain, tt_max_rain,&
     allocate(rnx(link), dl(link))
     allocate(blink(link))
     allocate(unsth_n(mesh), um_n(link), vn_n(link))
-    
+
 
 end subroutine unst_rdat
 
@@ -572,7 +573,7 @@ end subroutine unst_rdat
 !==================================================
 ! Read Vegetation Resistance ; considering lodging  ! development 25/12
 !==================================================
-subroutine plantFNdat
+subroutine plantFNdat()
     implicit none
     integer me, fplantF_unit, fplantN_unit
     ! integer fplant_Alld_unit, fplant_C_unit  development v.1.0.5.1
@@ -624,7 +625,7 @@ end subroutine plantFNdat
 !   vr_hv(link): link上の植生の有効樹高(m)/
 !   dk_val(link): 植生抵抗の係数
 !--------------------------------------------------------------------------
-subroutine plantDadat
+subroutine plantDadat()
     implicit none
     integer me, li
     integer fplantD_unit, fplanta_unit, fplanthv_unit, fplantcd_unit
@@ -666,7 +667,7 @@ end subroutine plantDadat
 !===============
 ! Read Paddydam
 !===============
-subroutine paddydat
+subroutine paddydat()
     implicit none
     integer me, pa, ii
     integer fpaddy_unit, fpqout_unit, fpaddy_param_unit
@@ -726,7 +727,7 @@ subroutine paddydat
 end subroutine paddydat
 
 !==============================
-! Read Sewerage and Fields Are 
+! Read Sewerage and Fields Are
 !==============================
 !--------------------------------------------------------------------------
 ! UNST2D下水道・圃場読み込みサブルーチン/UNST2D drainage process read subroutine
@@ -735,7 +736,7 @@ end subroutine paddydat
 !   inf_dr: 施設分類固有id/facility classification unique id
 !   dr_no: 施設の数/num of drainage facility
 !--------------------------------------------------------------------------
-subroutine draindat
+subroutine draindat()
     implicit none
     integer me, nn, drn
     integer finf_dr_unit, fdrain_unit
@@ -787,7 +788,7 @@ end subroutine draindat
 !   zbbk: 盛土(地盤)高/Line bank ground level
 !   rbeta(link): 通過率(0.0~1.0)/passage rate
 !--------------------------------------------------------------------------------
-subroutine moriddat
+subroutine moriddat()
     implicit none
     integer mmo
     integer fmorid_unit, ios
@@ -832,7 +833,7 @@ end subroutine moriddat
 !   idswlmax: 水位データの最大数/max num of water level data
 !   dsme(dsmenum): 排水対象meshid/target meshid
 !   dstype(dsmenum): 処理タイプ/process type
-!                    (=1:自由流出/free flow, 
+!                    (=1:自由流出/free flow,
 !                     =2:水位付与/water level specification,
 !                     =3:等流/uniform flow  *only continuous rectangular mesh)
 !   dswl_num(dsmenum): 水位データ数/num of water level data
@@ -983,5 +984,5 @@ subroutine dsmeshdat(lasth)
     deallocate(dsme, dstype, dswl_num)
 
 end subroutine dsmeshdat
-    
+
 end module unst_read
