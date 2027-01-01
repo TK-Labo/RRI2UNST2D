@@ -45,11 +45,34 @@ BUILD_DIR = build
 
 # UNST のオブジェクトファイルの取得
 # モジュール オブジェクト
-UNST_MODULE = ${BUILD_DIR}/UNST_Mod.o ${BUILD_DIR}/UNST_Mod2.o ${BUILD_DIR}/UNST_Write.o ${BUILD_DIR}/UNST_Read.o \
- ${BUILD_DIR}/UNST_Read2.o ${BUILD_DIR}/UNST_Sub.o ${BUILD_DIR}/UNST_Sub.o ${BUILD_DIR}/UNST_Riv.o
+UNST_MODULE = ${BUILD_DIR}/UNST_Const.o \
+ ${BUILD_DIR}/UNST_StringUtil.o ${BUILD_DIR}/UNST_FileUtil.o \
+ ${BUILD_DIR}/UNST_SortUtil.o \
+ ${BUILD_DIR}/UNST_Mod.o ${BUILD_DIR}/UNST_Mod2.o \
+ ${BUILD_DIR}/UNST_RestartWrite.o \
+ ${BUILD_DIR}/UNST_Write.o ${BUILD_DIR}/UNST_Read.o \
+ ${BUILD_DIR}/UNST_Read2.o ${BUILD_DIR}/UNST_Sub.o \
+ ${BUILD_DIR}/UNST_Weir.o ${BUILD_DIR}/UNST_BreachKernel.o \
+ ${BUILD_DIR}/UNST_BreachRead.o ${BUILD_DIR}/UNST_BreachWrite.o \
+ ${BUILD_DIR}/UNST_Breach.o \
+ ${BUILD_DIR}/UNST_RestartRead.o ${BUILD_DIR}/UNST_Restart.o \
+ ${BUILD_DIR}/UNST_RRIRestart.o \
+ ${BUILD_DIR}/UNST_Riv.o
 # モジュール以外
-UNST_SOURCES = $(filter-out $(UNST_DIR)/UNST_Mod.f90 $(UNST_DIR)/UNST_Mod2.f90 $(UNST_DIR)/UNST_Write.f90 \
- $(UNST_DIR)/UNST_Read.f90 $(UNST_DIR)/UNST_Read2.f90 $(UNST_DIR)/UNST_Sub.f90 $(UNST_DIR)/UNST_Riv.f90 ,\
+UNST_SOURCES = $(filter-out \
+ $(UNST_DIR)/UNST_Const.f90 \
+ $(UNST_DIR)/UNST_StringUtil.f90 $(UNST_DIR)/UNST_FileUtil.f90 \
+ $(UNST_DIR)/UNST_SortUtil.f90 \
+ $(UNST_DIR)/UNST_Mod.f90 $(UNST_DIR)/UNST_Mod2.f90 \
+ $(UNST_DIR)/UNST_RestartWrite.f90 \
+ $(UNST_DIR)/UNST_Write.f90 \
+ $(UNST_DIR)/UNST_Read.f90 $(UNST_DIR)/UNST_Read2.f90 $(UNST_DIR)/UNST_Sub.f90 \
+ $(UNST_DIR)/UNST_Weir.f90 $(UNST_DIR)/UNST_BreachKernel.f90 \
+ $(UNST_DIR)/UNST_BreachRead.f90 $(UNST_DIR)/UNST_BreachWrite.f90 \
+ $(UNST_DIR)/UNST_Breach.f90 \
+ $(UNST_DIR)/UNST_RestartRead.f90 $(UNST_DIR)/UNST_Restart.f90 \
+ $(UNST_DIR)/UNST_RRIRestart.f90 \
+ $(UNST_DIR)/UNST_Riv.f90 ,\
  $(wildcard $(UNST_DIR)/*$(FSUFFIX)))
 UNST_OBJECTS = $(UNST_MODULE)
 UNST_OBJECTS += $(patsubst $(UNST_DIR)/%$(FSUFFIX), $(BUILD_DIR)/%$(OSUFFIX), $(UNST_SOURCES))
@@ -152,9 +175,12 @@ RRI_ORIGINAL = $(RRI_DIR)/RRI.f90
 RRI_UNST = $(RRI_DIR)/RRI_UNST.f90
 PATCH_FILE = modify_rri.patch
 
+# NOTE: 配布版の RRI.f90 は改行が CRLF ですが、パッチ ファイルの改行は LF です。
+#       改行が違うと patch はどの hunk も適用しないため、CR を取り除いてから
+#       パッチを適用します。RRI.f90 そのものは変更しません。
 rri_unst_main:
 	@echo "Applying patch to $(RRI_ORIGINAL) to create $(RRI_UNST)."
-	@cat $(RRI_ORIGINAL) > $(RRI_UNST).tmp
+	@tr -d '\r' < $(RRI_ORIGINAL) > $(RRI_UNST).tmp
 	@patch $(RRI_UNST).tmp < $(PATCH_FILE)
 	@mv $(RRI_UNST).tmp $(RRI_UNST)
 	@echo "$(RRI_UNST) is created successfully."

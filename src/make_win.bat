@@ -40,7 +40,7 @@ REM ビルド用ディレクトリ (中間ファイルの出力先)
 set BUILD_DIR=build
 
 REM モジュールが含まれるファイル名(拡張子なし) - コンパイル順序に注意
-set UNST_MODULE_FNAME=UNST_Mod UNST_Mod2 UNST_Write UNST_Read UNST_Read2 UNST_Sub UNST_Riv
+set UNST_MODULE_FNAME=UNST_Const UNST_StringUtil UNST_FileUtil UNST_SortUtil UNST_Mod UNST_Mod2 UNST_RestartWrite UNST_Write UNST_Read UNST_Read2 UNST_Sub UNST_Weir UNST_BreachKernel UNST_BreachRead UNST_BreachWrite UNST_Breach UNST_RestartRead UNST_Restart UNST_RRIRestart UNST_Riv
 set RRI_MODULE_FNAME=RRI_Mod RRI_Mod2 RRI_Mod_Dam RRI_Mod_Tecout
 
 REM メインプログラムが含まれるファイル名(拡張子なし)
@@ -90,12 +90,12 @@ echo STAGE-2 Compiling UNST Sources
 for %%f in (%UNST_DIR%\*%FSUFFIX%) do (
     set skip=false
     set fname=%%~nf
-    
+
     REM モジュールファイルはスキップ
     for %%m in (%UNST_MODULE_FNAME%) do (
         if /I "!fname!"=="%%m" set skip=true
     )
-    
+
     if "!skip!"=="false" (
         echo [Compiling] %%f
         if /I "%COMPILER%"=="gfortran" (
@@ -136,7 +136,7 @@ echo STAGE-4 Compiling RRI Sources
 for %%f in (%RRI_DIR%\*%FSUFFIX%) do (
     set skip=false
     set fname=%%~nf
-    
+
     REM モジュールファイルとメインプログラムはスキップ
     for %%m in (%RRI_MODULE_FNAME% %MAIN_FNAME%) do (
         if /I "!fname!"=="%%m" set skip=true
@@ -146,7 +146,7 @@ for %%f in (%RRI_DIR%\*%FSUFFIX%) do (
     for %%e in (%EXCLUDE_FNAME%) do (
         if /I "!fname!"=="%%e" set skip=true
     )
-    
+
     if "!skip!"=="false" (
         echo [Compiling] %%f
         if /I "%COMPILER%"=="gfortran" (

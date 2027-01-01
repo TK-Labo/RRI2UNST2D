@@ -1,6 +1,6 @@
 --- 1.4.2.7/RRI.f90	2023-11-22 09:46:40.000000000 +0900
-+++ 1.4.2.7/RRI_UNST.f90	2025-12-25 00:00:00.000000000 +0900
-@@ -6,6 +6,14 @@
++++ 1.4.2.7/RRI_UNST.f90	2026-10-30 00:00:00.000000000 +0900
+@@ -6,8 +6,21 @@
  !
  program RRI
  use globals
@@ -11,21 +11,78 @@
 +use unst_read
 +use d1riv_globals_mod
 +use unst_d1riv_read
-+use unst_d1_main
++use unst_1d_main
++use d1riv_breach, only : breach_initialize, breach_finalize
++use unst_restart, only : restart_is_loading, restart_verify
++use unst_rri_restart, only : rri_restart_initialize, rri_restart_load, &
++    rri_restart_save_if_due, rri_restart_open_lines, rri_restart_open_timed
++use string_length_mod, only : message_len
  use runge_mod
- use dam_mod, only: dam_switch, dam_vol_temp
+-use dam_mod, only: dam_switch, dam_vol_temp
++use dam_mod, only: dam_switch, dam_vol_temp, dam_vol
  use tecout_mod
-@@ -66,6 +74,9 @@
+ implicit none
+ 
+@@ -66,10 +79,26 @@
  character*256 ofile_ro, outdir1, outdir2
  integer kk, l
  
 +integer uflg
++! 破堤計算の初期化のエラーコードと診断メッセージ
++integer :: breach_ios
++character(len=message_len) :: breach_message
++! リスタート機能と出力ファイルの初期化のエラーコードと診断メッセージ
++integer :: restart_ios
++character(len=message_len) :: restart_message
++! 主ループで最初に計算する時間ステップの番号 (リスタートでは再開時刻の次のステップ)
++integer :: t_start
 +uflg = 0
 +
  !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
  !!! STEP 0: FILE NAME AND PARAMETER SETTING
  !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-@@ -506,6 +517,7 @@
+ call RRI_Read
++call rri_restart_initialize(tec_switch, restart_ios, restart_message)  ! リスタートの設定の読み込み/read the restart settings
++if (restart_ios /= 0) then
++    write(*, *) 'UNST2D - ERROR: ', trim(restart_message)
++    error stop 1
++endif
+ 
+ !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+ !!! STEP 1: FILE READING 
+@@ -381,8 +410,11 @@
+ ! hydro file
+ if( hydro_switch .eq. 1 ) then
+  open( 5, file = location_file, status = "old")
+- open(1012, file = hydro_file )
+- open(1013, file = hydro_hr_file )
++ ! リスタート機能で再開する場合は、主ループの直前に再開時刻までに切り詰めて開きます。
++ if (.not. restart_is_loading()) then
++  open(1012, file = hydro_file )
++  open(1013, file = hydro_hr_file )
++ endif
+  i = 1
+  do
+   read(5,*,iostat=ios) ctemp, itemp, itemp
+@@ -490,11 +522,14 @@
+ sout = 0.d0
+ si = 0.d0
+ sg = 0.d0
+-open( 1000, file = outfile_storage )
+ call storage_calc(hs, hr, hg, ss, sr, si, sg)
+ sinit = ss + sr + si + sg
+-write(1000, '(1000e15.7)') rain_sum, pevp_sum, aevp_sum, sout, ss + sr + si + sg, &
+-  (rain_sum - aevp_sum - sout - (ss + sr + si + sg) + sinit), ss, sr, si, sg
++! リスタート機能で再開する場合は、主ループの直前に再開時刻までに切り詰めて開きます。
++if (.not. restart_is_loading()) then
++ open( 1000, file = outfile_storage )
++ write(1000, '(1000e15.7)') rain_sum, pevp_sum, aevp_sum, sout, ss + sr + si + sg, &
++   (rain_sum - aevp_sum - sout - (ss + sr + si + sg) + sinit), ss, sr, si, sg
++endif
+ 
+ ! reading rainfall data
+ open( 11, file = rainfile, status = 'old' )
+@@ -506,6 +541,7 @@
    read(11, *, iostat = ios) (rdummy, j = 1, nx_rain)
   enddo
   if( ios.lt.0 ) exit
@@ -33,7 +90,7 @@
   tt = tt + 1
  enddo
  tt_max_rain = tt - 1
-@@ -526,6 +538,8 @@
+@@ -526,6 +562,8 @@
  ! unit convert from (mm/h) to (m/s)
  qp = qp / 3600.d0 / 1000.d0
  
@@ -42,7 +99,7 @@
  do j = 1, nx
   rain_j(j) = int( (xllcorner + (dble(j) - 0.5d0) * cellsize - xllcorner_rain) / cellsize_rain_x ) + 1
  enddo
-@@ -575,6 +589,28 @@
+@@ -575,6 +613,47 @@
   close(11)
  endif
  
@@ -51,35 +108,87 @@
 +    xllcorner_rain, yllcorner_rain, cellsize_rain_x, cellsize_rain_y, &
 +    xllcorner, yllcorner, cellsize, dir)
 +if(d1riv==1) call d1rivdat(lasth, dt, mesh, baseo, fd1riv_cntl)
-+call open_unst_output_files
++call restart_verify(restart_ios, restart_message)  ! 読み込むチェックポイントの照合 (出力ファイルを触る前に行う)/verify the checkpoint before touching the output files
++if (restart_ios /= 0) then
++    write(*, *) 'UNST2D - ERROR: ', trim(restart_message)
++    error stop 1
++endif
++if(d1riv==1) then
++    call breach_initialize(fd1riv_cntl, breach_ios, breach_message)  ! 破堤計算の初期化/initialize the levee breach calculation
++    if (breach_ios /= 0) then
++        write(*, *) 'UNST2D - ERROR: ', trim(breach_message)
++        error stop 1
++    endif
++endif
++call open_unst_output_files(restart_ios, restart_message)  ! 出力ファイルを開く/open output files
++if (restart_ios /= 0) then
++    write(*, *) 'UNST2D - ERROR: ', trim(restart_message)
++    error stop 1
++endif
 +if(dsmesh==1) call dsmeshdat(lasth)
-+if(plantFN==1) call plantFNdat
-+if(plantDa==1) call plantDadat
-+if(paddydam==1) call paddydat
-+if(drainarea==1) call draindat
-+if(morid==1) call moriddat
++if(plantFN==1) call plantFNdat()
++if(plantDa==1) call plantDadat()
++if(paddydam==1) call paddydat()
++if(drainarea==1) call draindat()
++if(morid==1) call moriddat()
 +
 +call unst_initiald(dir, nx, ny)
-+if(d1riv==1) call d1rivinitiald(dt2, unstdt, unst_cfl)
++if(d1riv==1) call d1rivinitiald(unstdt, unst_cfl)
 +if(d1riv==1) call d1riv_spinup(dt2)
-+if(paddydam==1) call paddyinitiald
-+if(drainarea==1) call draininitiald
++if(paddydam==1) call paddyinitiald()
++if(drainarea==1) call draininitiald()
 +
-+call diskwrite
-+call dispwrite
++! zero-time output (リスタートでは、元の実行で出力済みのため行いません)
++if (.not. restart_is_loading()) then
++    call diskwrite()
++    call dispwrite()
++endif
 +
  ! For TSAS Output (Initial Condition)
  call sub_slo_ij2idx( hs, hs_idx )
  call sub_riv_ij2idx( hr, hr_idx )
-@@ -593,6 +629,7 @@
+@@ -593,9 +672,39 @@
  out_dt = dble(maxt) / dble(outnum)
  out_dt = max(1.d0, out_dt)
  out_next = nint(out_dt)
 +timmax = dble(dt) * dble(calldt)
  tt = 0
  
- do t = 1, maxt
-@@ -1193,6 +1230,17 @@
+-do t = 1, maxt
++t_start = 1
++if (restart_is_loading()) then
++ ! リスタート: チェックポイントから UNST と RRI の状態を復元し、保存した時間ステップの
++ ! 次のステップから計算を再開します。
++ ! restore the UNST and RRI states from the checkpoint
++ call rri_restart_load(t_start, tt, out_next, hs, hr, hg, gampt_ff, &
++   rain_sum, sout, sinit, aevp_sum, pevp_sum, dam_vol, restart_ios, restart_message)
++ if (restart_ios /= 0) then
++  write(*, *) 'UNST2D - ERROR: ', trim(restart_message)
++  error stop 1
++ endif
++
++ ! RRI の出力ファイルを、再開時刻までに切り詰めて追記モードで開きます。
++ ! 水収支の出力は、初期値の行と、各時間ステップの行からなります。
++ call rri_restart_open_lines(1000, outfile_storage, t_start, restart_ios, restart_message)
++ if (restart_ios == 0 .and. hydro_switch .eq. 1) then
++  call rri_restart_open_timed(1012, hydro_file, dble(t_start - 1) * dt, restart_ios, restart_message)
++  if (restart_ios == 0) &
++   call rri_restart_open_timed(1013, hydro_hr_file, dble(t_start - 1) * dt, restart_ios, restart_message)
++ endif
++ ! ダムの出力は、出力ごとに 1 行です。まだ出力していなければ、最初の出力で開きます。
++ if (restart_ios == 0 .and. dam_switch .eq. 1 .and. tt .ge. 1) &
++  call rri_restart_open_lines(1001, "./out/dam_out.txt", tt, restart_ios, restart_message)
++ if (restart_ios /= 0) then
++  write(*, *) 'UNST2D - ERROR: ', trim(restart_message)
++  error stop 1
++ endif
++endif
++
++do t = t_start, maxt
+ 
+  if(mod(t, 1).eq.0) write(*,*) t, "/", maxt
+ 
+@@ -1193,6 +1302,17 @@
    endif
   endif
  
@@ -97,16 +206,25 @@
   ! check water balance
   if(mod(t, 1).eq.0) then
    call storage_calc(hs, hr, hg, ss, sr, si, sg)
-@@ -1204,6 +1252,39 @@
+@@ -1202,8 +1322,48 @@
+ (rain_sum - aevp_sum - sout - (ss + sr + si + sg) + sinit), ss, sr, si, sg
+  endif
  
++ ! リスタート用のチェックポイントを保存します。RRI と UNST の状態がそろうのは、
++ ! UNST を呼び出す時刻の、反復の終わりだけです。
++ ! save the checkpoint for restart (only at the coupling time)
++ if(mod(time, timmax) == 0) call rri_restart_save_if_due(t, time, tt, out_next, &
++   hs, hr, hg, gampt_ff, rain_sum, sout, sinit, aevp_sum, pevp_sum, dam_vol)
++
  enddo
  
-+call wrhmax
++call wrhmax()
 +
 +write(*, 1999) time
 +1999 format('      - normal end -  time=', f8.0)
 +
-+call close_unst_output_files
++call close_unst_output_files()
++if(d1riv==1) call breach_finalize()  ! 破堤計算の終了処理/finalize the levee breach calculation
 +
 +deallocate(baseo, dnox, dnoy, smesh, scv, rthl, ux, uy, xmesh, ymesh, rtuv_x, rtuv_y)
 +deallocate(limesh, linode, inf, ko, menode, melink, inl, qin, lkyokai_dx, lkyokai_dy)
@@ -131,7 +249,7 @@
 +if(d1riv==1) deallocate(subflow_input, subq_all, tributaryq_1d, pumpq_1d, sluiceq_1d)
 +if(d1riv==1) deallocate(breakq_1d, breakq_l_1d, breakq_r_1d)
 +if(d1riv==1) deallocate(weirq_1d, weirq_l_1d, weirq_r_1d, weir_dx_1d)
-+if(d1riv==1) deallocate(w_alpha_1d, w_angle_1d, bktype_1d)
++if(d1riv==1) deallocate(w_alpha_1d, w_angle_1d, bktype_1d, breach_dx_1d)
 +if(d1riv==1) deallocate(ncnct_1d2d, cnct_1d2d_idx, crown_1d, inland_1d)
 +
  !pause
