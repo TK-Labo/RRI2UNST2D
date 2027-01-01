@@ -419,6 +419,6 @@ Kenji Kawaike & TK Labo
 TK Labo Members:
 
 - Koki Yamamura 2021-2025
-- Daiki Baba 2022-
+- Daiki Baba 2022-2026
 - Shunji Nishino 2023-
 - Kentaro Taki 2017-
